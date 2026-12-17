@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: WinterGuard - Agentic Winter Safety Guardian for Elderly Parents
+
+Globals:
+  Function:
+    Timeout: 30
+    Runtime: python3.12
+    MemorySize: 256
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref WinterGuardTable
+        ALERT_TOPIC_ARN: !Ref AlertTopic
+        USE_MOCK_LLM: "true"
+  Api:
+    Cors:
+      AllowMethods: "'GET,POST,OPTIONS'"
+      AllowHeaders: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key'"
+      AllowOrigin: "'*'"
+
+Resources:
+  WinterGuardTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: WinterGuardState
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: WinterGuardAlerts
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: app.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WinterGuardTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertTopic.TopicName
+      Events:
+        Dashboard:
+          Type: Api
+          Properties:
+            Path: /dashboard
+            Method: get
+        Evaluate:
+          Type: Api
+          Properties:
+            Path: /evaluate
+            Method: post
+        Simulate:
+          Type: Api
+          Properties:
+            Path: /simulate
+            Method: post
+        History:
+          Type: Api
+          Properties:
+            Path: /history
+            Method: get
+
+  MonitorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: monitor.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WinterGuardTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertTopic.TopicName
+      Events:
+        ScheduleCheck:
+          Type: Schedule
+          Properties:
+            Schedule: rate(30 minutes)
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway endpoint URL
+    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/"
